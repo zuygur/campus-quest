@@ -60,6 +60,29 @@ function App() {
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
   const questRefs = useRef({})
+  const upcomingQuests = [
+  {
+    id: 1,
+    title: "Campus Career Fair",
+    date: "July 30",
+    reward: 40,
+    description: "Meet companies and explore internship opportunities."
+  },
+  {
+    id: 2,
+    title: "Hackathon 2026",
+    date: "August 2",
+    reward: 100,
+    description: "Build innovative projects with fellow students."
+  },
+  {
+    id: 3,
+    title: "Welcome Concert",
+    date: "August 8",
+    reward: 25,
+    description: "Enjoy live music and meet new students."
+  }
+]
   
 
   function closeOnboarding() {
@@ -364,6 +387,47 @@ function App() {
     return completedQuests[quest.id]
   })
 
+  const completedCount = Object.values(completedQuests).filter(Boolean).length
+
+  const badges = [
+    {
+      title: "First Quest",
+      icon: "🎯",
+      unlocked: completedCount >= 1,
+      description: "Complete your first quest."
+    },
+    {
+      title: "Campus Explorer",
+      icon: "🧭",
+      unlocked: completedCount >= 3,
+      description: "Complete 3 campus quests."
+    },
+    {
+      title: "Token Collector",
+      icon: "🪙",
+      unlocked: Number(balance) >= 50,
+      description: "Earn 50 Campus Tokens."
+    },
+    {
+      title: "Rising Star",
+      icon: "⭐",
+      unlocked: Number(balance) >= 100,
+      description: "Earn 100 Campus Tokens."
+    },
+    {
+      title: "Community Member",
+      icon: "🤝",
+      unlocked: completedCount >= 5,
+      description: "Complete 5 campus quests."
+    },
+    {
+      title: "Campus Legend",
+      icon: "👑",
+      unlocked: Number(balance) >= 200,
+      description: "Earn 200 Campus Tokens."
+    }
+  ]
+
   return (
     <div className="app-shell">
       <div className="topbar">
@@ -413,13 +477,17 @@ function App() {
             >
               Leaderboard
             </div>
-            <div className="menu-item disabled">
+            <div
+              className="menu-item"
+              onClick={() => goToTab("upcoming")}
+            >
               Upcoming Quests
-              <span className="soon">Coming in Level 5</span>
             </div>
-            <div className="menu-item disabled">
+            <div
+              className="menu-item"
+              onClick={() => goToTab("badges")}
+            >
               Badges
-              <span className="soon">Coming in Level 5</span>
             </div>
             <div className="menu-item" onClick={() => goToTab('tokens')}>Reward Store</div>
             <div className="menu-item disabled">Contact</div>
@@ -573,6 +641,58 @@ function App() {
                     </div>
                     ))
                   )}
+                </div>
+              </section>
+            )}
+
+
+            {activeTab === "upcoming" && (
+              <section className="section">
+                <h2>Upcoming Quests</h2>
+
+                <div className="card-list">
+                  {upcomingQuests.map((quest) => (
+                    <div className="card upcoming-card" key={quest.id}>
+                      <h3>{quest.title}</h3>
+
+                      <p>📅 {quest.date}</p>
+
+                      <p>🎁 Reward: {quest.reward} Campus Tokens</p>
+
+                      <p>{quest.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {activeTab === "badges" && (
+              <section className="section">
+                <h2>Badges</h2>
+
+                <div className="card-list">
+                  {badges.map((badge) => (
+                    <div
+                      key={badge.title}
+                      className={`card badge-card ${badge.unlocked ? "" : "locked"}`}
+                    >
+                      <h3>
+                        {badge.icon} {badge.title}
+                      </h3>
+
+                      <p>{badge.description}</p>
+
+                      <span
+                        className={
+                          badge.unlocked
+                            ? "badge-completed"
+                            : "badge-expired"
+                        }
+                      >
+                        {badge.unlocked ? "Unlocked" : "Locked"}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </section>
             )}
