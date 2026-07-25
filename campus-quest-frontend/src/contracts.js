@@ -2,7 +2,7 @@ import { Horizon, TransactionBuilder, Networks, Contract, rpc, scValToNative } f
 import { signTransaction } from './wallet'
 
 export const TOKEN_ID = 'CCEFBQAXYQCHVQOZNH67T56XCLH37HDUQATSDY7FLBHTRI5LJRCQSKKP'
-export const QUEST_ID = 'CDOEWFMU3DDE7IMQQTG7QISYJ3BD6I2443O7LD7AUMWY3PSIU54L6AIL'
+export const QUEST_ID = 'CDQA6Y5IQ526AW6WVW7K6RHU3HRQB7WQJ5N5VEZXSNWU73FKQ6DKAVXY'
 
 
 const horizonServer = new Horizon.Server('https://horizon-testnet.stellar.org')
