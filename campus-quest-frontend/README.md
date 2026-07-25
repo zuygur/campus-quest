@@ -1,162 +1,283 @@
-# Campus Quest
+# 🎓 Campus Quest
 
-A gamified campus engagement platform built on the Stellar Testnet. Students connect a Stellar wallet, complete campus quests, earn Campus Tokens through a Soroban smart contract, and redeem them for real rewards in the Reward Store.
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
+![Stellar Soroban](https://img.shields.io/badge/Stellar-Soroban-000000?logo=stellar&logoColor=white)
+![OpenRouter](https://img.shields.io/badge/AI-OpenRouter-10A37F)
+![License](https://img.shields.io/badge/License-MIT-blue)
 
-This project was built for the Rise In Stellar Journey to Mastery program — Level 4 (Production MVP).
+A gamified campus engagement platform built on **Stellar Soroban** that rewards students with **on-chain Campus Tokens** for completing university activities and provides **AI-powered personalized quest recommendations**.
 
-## Live Demo
+---
 
-[https://campus-quest-six.vercel.app/](https://campus-quest-six.vercel.app/)
+# 🔗 Links
 
-## Demo Video
+🌐 **Live Demo:** https://campus-quest-six.vercel.app/
 
-[Watch the demo video](https://youtu.be/EaX0DR2F3lw)
+💻 **GitHub Repository:** *(Add your GitHub repository link here)*
 
-## Features
+🎥 **Demo Video:** *(Add YouTube or Loom link here)*
 
-- Multi-wallet connection (Freighter, Albedo, xBull, Rabet) via Stellar Wallets Kit
-- Campus Token balance display, fetched live from the token contract
-- Quest system: students complete quests and automatically receive Campus Tokens
-- Reward Store: students redeem tokens for real rewards (e.g. free coffee)
-- Admin panel: create and manage quests and rewards (visible only to the admin wallet)
-- Mobile responsive layout with a hamburger navigation menu
-- Loading and processing states on every wallet interaction
-- Clear error handling for failed transactions and insufficient balances
+📑 **Pitch Deck:** *(Add Canva / Google Slides link here)*
 
-## Tech Stack
+---
 
-- React (Vite)
-- @creit.tech/stellar-wallets-kit (multi-wallet support)
-- @stellar/stellar-sdk
-- Soroban (Stellar smart contracts, written in Rust)
-- Stellar Testnet / Horizon / Soroban RPC
-- Vercel (deployment + analytics)
+# 🌟 Project Overview
 
-## Smart Contracts
+Campus Quest is a blockchain-powered student engagement platform designed to increase participation in university life.
 
-Two Soroban smart contracts work together via inter-contract communication:
+Students complete campus activities, earn **Campus Tokens**, redeem rewards, unlock achievements, and receive **AI-generated personalized quest recommendations** based on their progress.
 
-## Contract Deployment
+The platform combines **gamification**, **blockchain transparency**, and **artificial intelligence** to create a more engaging campus experience.
 
-### Campus Token Contract
+---
 
-Handles the Campus Token balance system:
+# ❗ Problem Statement
 
-- `initialize` — sets the contract admin
-- `set_admin` — transfers admin rights (used to hand control to the Quest contract)
-- `mint` — creates new tokens for a student (called by the Quest contract)
-- `transfer` — moves tokens between addresses
-- `burn` — removes tokens (used during reward redemption)
-- `balance` — reads a student's token balance
+Universities organize workshops, seminars, competitions, volunteering events, and student club activities every semester.
 
-**Deployed Contract ID (Testnet):**
+Unfortunately, participation is often low because students have little motivation to join extracurricular activities.
+
+Current systems generally lack:
+
+- Reward mechanisms
+- Student motivation
+- Personalized recommendations
+- Transparent reward tracking
+- Gamification
+
+As a result, many valuable campus events fail to attract enough participants.
+
+---
+
+# 💡 Solution
+
+Campus Quest introduces a reward-based ecosystem built on **Stellar Soroban**.
+
+Students can:
+
+- Complete campus quests
+- Earn Campus Tokens
+- Redeem campus rewards
+- Receive AI-powered recommendations
+- Track achievements
+- View the community leaderboard
+
+The reward system motivates students to become more active while blockchain guarantees transparent reward distribution.
+
+---
+
+# ✨ Features
+
+## 👤 Student Features
+
+- 🔑 Freighter Wallet Authentication
+- 📋 Complete Campus Quests
+- 🪙 Earn Campus Tokens
+- 🎁 Redeem Rewards
+- 🤖 AI Personalized Quest Recommendations
+- 🏅 Achievement Badges
+- 🏆 Leaderboard
+- 💰 On-chain Token Balance
+
+---
+
+## 👨‍💼 Admin Features
+
+- ➕ Create Quests
+- 🎁 Create Rewards
+- 📚 Manage Campus Activities
+
+---
+
+# 🤖 AI Integration
+
+Campus Quest uses **OpenRouter** together with **NVIDIA Nemotron Ultra** to generate personalized recommendations.
+
+The AI considers:
+
+- Previously completed quests
+- Available quests
+- Reward values
+- Student activity history
+
+Instead of randomly suggesting activities, the AI explains **why** a particular quest is recommended.
+
+This transforms AI into an actual product feature rather than only a development tool.
+
+---
+
+# ⛓ Blockchain Integration
+
+Campus Quest uses **Stellar Soroban Smart Contracts**.
+
+Blockchain is responsible for:
+
+- Campus Token balances
+- Quest completion
+- Reward redemption
+- On-chain reward distribution
+
+This provides transparency and prevents manual reward manipulation.
+
+---
+
+# 🛠 Tech Stack
+
+## Frontend
+
+- React
+- Vite
+- JavaScript
+- CSS
+
+## Blockchain
+
+- Stellar Soroban
+- Stellar SDK
+- Freighter Wallet
+
+## AI
+
+- OpenRouter API
+- NVIDIA Nemotron Ultra
+
+---
+
+# 📸 Screenshots
+
+## 🏠 Home
+
+![Home](screenshots/home.png)
+
+---
+
+## 📋 Completed Quests
+
+![Completed Quests](screenshots/completed-quests.png)
+
+---
+
+## 🤖 AI Recommendation
+
+![AI Recommendation](screenshots/ai-recommendation.png)
+
+---
+
+## 🏆 Leaderboard
+
+![Leaderboard](screenshots/leaderboard.png)
+
+---
+
+## 🎁 Reward Store
+
+![Reward Store](screenshots/reward-store.png)
+
+---
+
+## 🏅 Badges
+
+![Badges](screenshots/badges.png)
+
+---
+
+## 👨‍💼 Admin Panel
+
+![Admin Panel](screenshots/admin-panel.png)
+
+---
+
+## 📅 Upcoming Quests
+
+![Upcoming Quests](screenshots/upcoming-quests.png)
+
+---
+
+# 🚀 Installation
+
+Clone the repository
 
 ```bash
-CDVRNAS5WSTMEEBZC34UKCJZM4A4PF2A5SQTV4GS3U4D4UF7AYA2UFDM
+git clone https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
 ```
 
-### Quest & Reward Contract
+Install dependencies
 
 ```bash
-CBRNJ3VUJQTLT2TUD6FX5ARPLGKPCV4V3IHXBKSVSBHVITRS7BEDNSNV
-```
-
-## Setup Instructions
-
-### Frontend
-
-```bash
-git clone https://github.com/zuygur/campus-quest.git
-cd campus-quest/campus-quest-frontend
 npm install
+```
+
+Run locally
+
+```bash
 npm run dev
 ```
 
-Open the local address shown in the terminal (usually `http://localhost:5173`). Make sure a supported wallet extension is installed and set to **Testnet**.
+---
 
-### Smart Contracts (optional — already deployed)
+# 🏗 Architecture
 
-```bash
-cd campus-token-contract
-stellar contract build
-stellar contract deploy --wasm target/wasm32v1-none/release/hello_world.wasm --source <your-identity> --network testnet
+```
+Frontend (React)
+        │
+        ▼
+Freighter Wallet
+        │
+        ▼
+Soroban Smart Contracts
+        │
+        ├── Quest Contract
+        └── Campus Token Contract
+        │
+        ▼
+OpenRouter AI API
+        │
+        ▼
+Personalized Recommendations
 ```
 
-Repeat for `quest-reward-contract`, then link the two contracts:
+# 🎯 Future Improvements
 
-```bash
-stellar contract invoke --id <token-contract-id> --source <your-identity> --network testnet -- initialize --admin <your-address>
-stellar contract invoke --id <quest-contract-id> --source <your-identity> --network testnet -- initialize --admin <your-address> --token_contract <token-contract-id>
-stellar contract invoke --id <token-contract-id> --source <your-identity> --network testnet -- set_admin --new_admin <quest-contract-id>
-```
+Planned features for future versions include:
 
-## Monitoring & Analytics
+- Dynamic on-chain leaderboard
+- User profile pages
+- NFT achievement badges
+- Event QR verification
+- Push notifications
+- Campus club integration
+- Analytics dashboard
+- Mobile application
 
-Vercel Analytics is integrated on the live deployment, tracking real visits and usage.
+---
 
-![Analytics dashboard](../screenshots/analytics.png)
+# 🤝 AI Usage Summary
 
-## User Onboarding & Feedback
+Artificial Intelligence is used to:
 
-6 users tested the application by connecting their Stellar wallets and interacting with the smart contracts.
+- Recommend personalized quests
+- Improve student engagement
+- Explain recommendation reasons
+- Create a more adaptive campus experience
 
-The application was evaluated through wallet connection, quest completion, token distribution, and reward redemption.
+Rather than acting only as a coding assistant, AI directly enhances the user experience inside the application.
 
-Feedback was collected through a Google Form asking users to rate their experience and share suggestions.
+---
 
-![Feedback summary 1](../screenshots/google-form-responses1.png)
-![Feedback summary 2](../screenshots/google-form-responses2.png)
+# 📈 Why Stellar?
 
-### Proof of Wallet Interactions
+Campus Quest uses Stellar because it provides:
 
-![User wallet interaction 1](../screenshots/user-wallet-1.jpeg)
-![User wallet interaction 2](../screenshots/user-wallet-2.jpeg)
-![User wallet interaction 3](../screenshots/user-wallet-3.jpeg)
-![User wallet interaction 4](../screenshots/user-wallet-4.jpeg)
-![User wallet interaction 5](../screenshots/user-wallet-5.jpeg)
-![User wallet interaction 6](../screenshots/user-wallet-6.jpeg)
+- Fast transactions
+- Low transaction costs
+- Excellent developer experience with Soroban
+- Secure smart contract execution
+- Efficient token management
 
-## Screenshots
+These features make Stellar an ideal platform for a campus reward ecosystem.
 
-### Product UI
-![Homepage](../screenshots/user-homepage-1.jpeg)
-![Reward Store](../screenshots/reward-store.png)
-![Admin Panel](../screenshots/admin-panel.png)
+---
 
-### Mobile Responsive Design
-![Mobile responsive](../screenshots/mobile-responsive.png)
+# 👩‍💻 Author
 
-## Project Structure
-
-```bash
-campus-quest/
-├── campus-quest-frontend/
-├── campus-token-contract/
-├── quest-reward-contract/
-└── screenshots/
-```
-
-## Notes
-
-- This project uses Stellar Testnet.
-- User wallets must be funded with [Friendbot](https://friendbot.stellar.org/) before interacting with the application.
-- Smart contract transactions require network fees due to Soroban execution.
-
-**Summary of feedback**
-
-- Most users rated the wallet connection process as easy.
-- The interface was considered simple and intuitive.
-- The most common challenge was installing and configuring a Stellar wallet for Testnet.
-- Users successfully completed quests and redeemed rewards after earning enough Campus Tokens.
-
-## Future Improvements
-
-- Add role-based permissions
-- Support multiple reward categories
-- Improve mobile experience
-- Add quest expiration dates
-- Display user achievement badges
-
-## License
-
-This project was developed as part of the Rise In Stellar Journey to Mastery – Level 4 program.
+Developed as the **Final Project** for the **Stellar Builder Program**.
