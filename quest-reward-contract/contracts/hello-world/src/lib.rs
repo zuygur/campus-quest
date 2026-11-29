@@ -52,6 +52,18 @@ impl Contract {
             .expect("not initialized");
         admin.require_auth();
 
+        if title.is_empty() {
+            panic!("title cannot be empty");
+        }
+
+        if reward_amount <= 0 {
+            panic!("reward amount must be positive");
+        }
+
+        if env.storage().persistent().has(&DataKey::Quest(quest_id)) {
+            panic!("quest already exists");
+        }
+
         let quest = Quest {
             id: quest_id,
             title,
@@ -99,6 +111,10 @@ impl Contract {
             .get(&DataKey::Quest(quest_id))
             .expect("quest not found");
 
+        if quest.reward_amount <= 0 {
+            panic!("reward amount must be positive");
+        }
+
         let token_contract: Address = env
             .storage()
             .instance()
@@ -140,6 +156,18 @@ impl Contract {
             .get(&DataKey::Admin)
             .expect("not initialized");
         admin.require_auth();
+
+        if title.is_empty() {
+            panic!("title cannot be empty");
+        }
+
+        if cost <= 0 {
+            panic!("cost must be positive");
+        }
+
+        if env.storage().persistent().has(&DataKey::Reward(reward_id)) {
+            panic!("reward already exists");
+        }
 
         let reward = Reward {
             id: reward_id,
@@ -183,6 +211,18 @@ impl Contract {
             .expect("not initialized");
         admin.require_auth();
 
+        if !env.storage().persistent().has(&DataKey::Reward(reward_id)) {
+            panic!("reward not found");
+        }
+
+        if title.is_empty() {
+            panic!("title cannot be empty");
+        }
+
+        if cost <= 0 {
+            panic!("cost must be positive");
+        }
+
         let reward = Reward { id: reward_id, title, cost };
         env.storage()
             .persistent()
@@ -204,6 +244,10 @@ impl Contract {
             .persistent()
             .get(&DataKey::Reward(reward_id))
             .expect("reward not found");
+
+        if reward.cost <= 0 {
+            panic!("cost must be positive");
+        }
 
         let token_contract: Address = env
             .storage()

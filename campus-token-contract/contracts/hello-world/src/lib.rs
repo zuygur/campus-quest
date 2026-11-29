@@ -32,6 +32,10 @@ impl Contract {
     }
 
     pub fn mint(env: Env, to: Address, amount: i128) {
+        if amount <= 0 {
+            panic!("amount must be positive");
+        }
+
         let key = DataKey::Balance(to.clone());
 
         let current: i128 = env
@@ -47,6 +51,10 @@ impl Contract {
 
     pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
         from.require_auth();
+
+        if amount <= 0 {
+            panic!("amount must be positive");
+        }
 
         let from_key = DataKey::Balance(from.clone());
         let from_balance: i128 = env.storage().persistent().get(&from_key).unwrap_or(0);
@@ -67,6 +75,10 @@ impl Contract {
     pub fn burn(env: Env, from: Address, amount: i128) {
         from.require_auth();
 
+        if amount <= 0 {
+            panic!("amount must be positive");
+        }
+
         let key = DataKey::Balance(from.clone());
         let current: i128 = env.storage().persistent().get(&key).unwrap_or(0);
 
@@ -82,3 +94,5 @@ impl Contract {
         env.storage().persistent().get(&key).unwrap_or(0)
     }
 }
+
+mod test;
