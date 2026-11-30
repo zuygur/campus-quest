@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::*;
+use campus_token::{Contract as TokenContract, ContractClient as TokenContractClient};
 use soroban_sdk::testutils::{Address as _, EnvTestConfig, MockAuth, MockAuthInvoke};
 
 #[contract]
@@ -24,9 +25,21 @@ impl MockToken {
     }
 }
 
+/// Test-only contract used to prove a non-minter contract cannot mint.
+#[contract]
+pub struct RogueMinter;
+
+#[contractimpl]
+impl RogueMinter {
+    pub fn mint_via_token(env: Env, token: Address, to: Address, amount: i128) {
+        let args: Vec<soroban_sdk::Val> = vec![&env, to.into_val(&env), amount.into_val(&env)];
+        env.invoke_contract::<()>(&token, &soroban_sdk::Symbol::new(&env, "mint"), args);
+    }
+}
+
 /// Test env that does not write `test_snapshots/*.json` files on drop.
 /// The three original tests keep `Env::default()` so their snapshots are
-/// intentionally regenerated; every test added in Phase 2 uses this env.
+/// intentionally captured; all newer tests use this env.
 fn test_env() -> Env {
     let mut env = Env::default();
     env.set_config(EnvTestConfig {
@@ -35,25 +48,52 @@ fn test_env() -> Env {
     env
 }
 
+/// Registers the quest contract through its constructor (which requires admin
+/// auth), then returns to enforcing mode so unauthorized tests are meaningful.
 fn setup(env: &Env) -> (ContractClient<'_>, Address, Address, Address) {
+    env.mock_all_auths();
+
     let admin = Address::generate(env);
     let token_id = env.register(MockToken, ());
-
-    let contract_id = env.register(Contract, ());
+    let contract_id = env.register(Contract, (admin.clone(), token_id.clone()));
     let client = ContractClient::new(env, &contract_id);
-    client.initialize(&admin, &token_id);
 
+    env.mock_auths(&[]);
     (client, admin, contract_id, token_id)
 }
 
-/// Read the MockToken balance without adding a `balance` entry point to the
-/// mock (which would change its contract hash and churn the snapshots).
+/// Read the MockToken balance without changing the mock's entry points.
 fn token_balance(env: &Env, token_id: &Address, address: &Address) -> i128 {
     env.as_contract(token_id, || {
         let key = (address.clone(), "balance");
         let balance: i128 = env.storage().persistent().get(&key).unwrap_or(0);
         balance
     })
+}
+
+/// Registers the REAL campus-token contract and the quest contract, wires the
+/// quest contract as the token's minter, then returns to enforcing mode.
+fn integration_setup(
+    env: &Env,
+) -> (
+    ContractClient<'_>,
+    TokenContractClient<'_>,
+    Address,
+    Address,
+    Address,
+) {
+    env.mock_all_auths();
+
+    let admin = Address::generate(env);
+    let token_id = env.register(TokenContract, (admin.clone(),));
+    let quest_id = env.register(Contract, (admin.clone(), token_id.clone()));
+
+    let quest = ContractClient::new(env, &quest_id);
+    let token = TokenContractClient::new(env, &token_id);
+    token.set_minter(&quest_id);
+
+    env.mock_auths(&[]);
+    (quest, token, admin, quest_id, token_id)
 }
 
 // ---------------------------------------------------------------------------
@@ -63,9 +103,9 @@ fn token_balance(env: &Env, token_id: &Address, address: &Address) -> i128 {
 #[test]
 fn test_create_and_complete_quest() {
     let env = Env::default();
+    let (client, _admin, _contract_id, token_id) = setup(&env);
     env.mock_all_auths();
 
-    let (client, _admin, _contract_id, token_id) = setup(&env);
     let student = Address::generate(&env);
 
     client.create_quest(&1u64, &String::from_str(&env, "Attend Workshop"), &50i128);
@@ -85,9 +125,9 @@ fn test_create_and_complete_quest() {
 #[should_panic(expected = "quest already completed")]
 fn test_cannot_complete_quest_twice() {
     let env = Env::default();
+    let (client, _admin, _contract_id, _token_id) = setup(&env);
     env.mock_all_auths();
 
-    let (client, _admin, _contract_id, _token_id) = setup(&env);
     let student = Address::generate(&env);
 
     client.create_quest(&2u64, &String::from_str(&env, "Join Club"), &30i128);
@@ -98,9 +138,8 @@ fn test_cannot_complete_quest_twice() {
 #[test]
 fn test_create_and_get_reward() {
     let env = Env::default();
-    env.mock_all_auths();
-
     let (client, _admin, _contract_id, _token_id) = setup(&env);
+    env.mock_all_auths();
 
     client.create_reward(&1u64, &String::from_str(&env, "Free Coffee"), &20i128);
 
@@ -111,29 +150,18 @@ fn test_create_and_get_reward() {
 }
 
 // ---------------------------------------------------------------------------
-// Initialization
+// Constructor (initialization authorization)
 // ---------------------------------------------------------------------------
 
 #[test]
-fn test_initialize_twice_panics() {
+#[should_panic]
+fn test_constructor_requires_admin_auth() {
     let env = test_env();
-    let (client, admin, _contract_id, token_id) = setup(&env);
-
-    let result = client.try_initialize(&admin, &token_id);
-    assert!(result.is_err(), "second initialize must fail");
-}
-
-#[test]
-fn test_initialize_does_not_require_auth_current_behavior() {
-    // KNOWN SECURITY ISSUE (Phase 3): initialize() has no caller authorization,
-    // so the first caller can install an arbitrary admin. Documented, not endorsed.
-    let env = test_env();
-    let first_caller = Address::generate(&env);
+    let admin = Address::generate(&env);
     let token_id = env.register(MockToken, ());
-    let contract_id = env.register(Contract, ());
-    let client = ContractClient::new(&env, &contract_id);
 
-    client.initialize(&first_caller, &token_id);
+    // No authorization entries: the constructor's admin.require_auth() must fail.
+    env.register(Contract, (admin, token_id));
 }
 
 // ---------------------------------------------------------------------------
@@ -202,8 +230,7 @@ fn test_create_reward_with_exact_mock_auth() {
 #[should_panic]
 fn test_edit_reward_unauthorized_panics() {
     let env = test_env();
-    let (client, _admin, contract_id, _token_id) = setup(&env);
-    let _ = contract_id;
+    let (client, _admin, _contract_id, _token_id) = setup(&env);
     env.mock_all_auths();
     client.create_reward(&1u64, &String::from_str(&env, "Coffee"), &20i128);
 
@@ -407,7 +434,7 @@ fn test_edit_reward_updates_fields() {
 }
 
 // ---------------------------------------------------------------------------
-// Quest completion
+// Quest completion (mock token unit coverage)
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -460,7 +487,7 @@ fn test_complete_nonexistent_quest_panics() {
 }
 
 // ---------------------------------------------------------------------------
-// Reward redemption
+// Reward redemption (mock token unit coverage)
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -480,11 +507,11 @@ fn test_redeem_reward_unauthorized_panics() {
 #[test]
 fn test_redeem_reward_burns_exact_cost() {
     let env = test_env();
-    env.mock_all_auths();
     let (client, _admin, _contract_id, token_id) = setup(&env);
     let student = Address::generate(&env);
     let token = MockTokenClient::new(&env, &token_id);
 
+    env.mock_all_auths();
     token.mint(&student, &100i128);
     client.create_reward(&1u64, &String::from_str(&env, "Coffee"), &30i128);
 
@@ -496,11 +523,11 @@ fn test_redeem_reward_burns_exact_cost() {
 #[test]
 fn test_redeem_reward_insufficient_balance_panics_without_state_change() {
     let env = test_env();
-    env.mock_all_auths();
     let (client, _admin, _contract_id, token_id) = setup(&env);
     let student = Address::generate(&env);
     let token = MockTokenClient::new(&env, &token_id);
 
+    env.mock_all_auths();
     token.mint(&student, &10i128);
     client.create_reward(&1u64, &String::from_str(&env, "Coffee"), &30i128);
 
@@ -513,11 +540,11 @@ fn test_redeem_reward_insufficient_balance_panics_without_state_change() {
 #[test]
 fn test_repeated_redemption_until_insufficient() {
     let env = test_env();
-    env.mock_all_auths();
     let (client, _admin, _contract_id, token_id) = setup(&env);
     let student = Address::generate(&env);
     let token = MockTokenClient::new(&env, &token_id);
 
+    env.mock_all_auths();
     token.mint(&student, &100i128);
     client.create_reward(&1u64, &String::from_str(&env, "Coffee"), &30i128);
 
@@ -549,8 +576,8 @@ fn test_redeem_nonexistent_reward_panics() {
 #[test]
 fn test_has_completed_false_then_true() {
     let env = test_env();
-    env.mock_all_auths();
     let (client, _admin, _contract_id, _token_id) = setup(&env);
+    env.mock_all_auths();
     let student = Address::generate(&env);
 
     client.create_quest(&1u64, &String::from_str(&env, "Workshop"), &50i128);
@@ -563,8 +590,8 @@ fn test_has_completed_false_then_true() {
 #[test]
 fn test_get_all_quests_returns_all_in_insertion_order() {
     let env = test_env();
-    env.mock_all_auths();
     let (client, _admin, _contract_id, _token_id) = setup(&env);
+    env.mock_all_auths();
 
     client.create_quest(&2u64, &String::from_str(&env, "Second"), &20i128);
     client.create_quest(&1u64, &String::from_str(&env, "First"), &10i128);
@@ -578,8 +605,8 @@ fn test_get_all_quests_returns_all_in_insertion_order() {
 #[test]
 fn test_get_all_rewards_returns_all_in_insertion_order() {
     let env = test_env();
-    env.mock_all_auths();
     let (client, _admin, _contract_id, _token_id) = setup(&env);
+    env.mock_all_auths();
 
     client.create_reward(&2u64, &String::from_str(&env, "Second"), &20i128);
     client.create_reward(&1u64, &String::from_str(&env, "First"), &10i128);
@@ -606,4 +633,216 @@ fn test_get_reward_nonexistent_panics() {
     let (client, _admin, _contract_id, _token_id) = setup(&env);
 
     client.get_reward(&99u64);
+}
+
+// ---------------------------------------------------------------------------
+// Real cross-contract integration (actual campus-token contract)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_integration_complete_quest_mints_exact_reward() {
+    let env = test_env();
+    let (quest, token, _admin, quest_id, _token_id) = integration_setup(&env);
+    let student = Address::generate(&env);
+
+    env.mock_all_auths();
+    quest.create_quest(&1u64, &String::from_str(&env, "Workshop"), &50i128);
+
+    env.mock_auths(&[MockAuth {
+        address: &student,
+        invoke: &MockAuthInvoke {
+            contract: &quest_id,
+            fn_name: "complete_quest",
+            args: (1u64, student.clone()).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    quest.complete_quest(&1u64, &student);
+
+    assert!(quest.has_completed(&1u64, &student));
+    assert_eq!(token.balance(&student), 50);
+}
+
+#[test]
+fn test_integration_reward_minted_exactly_once() {
+    let env = test_env();
+    let (quest, token, _admin, _quest_id, _token_id) = integration_setup(&env);
+    let student = Address::generate(&env);
+
+    env.mock_all_auths();
+    quest.create_quest(&1u64, &String::from_str(&env, "Workshop"), &50i128);
+    quest.complete_quest(&1u64, &student);
+
+    let second = quest.try_complete_quest(&1u64, &student);
+    assert!(second.is_err(), "second completion must fail");
+    assert_eq!(token.balance(&student), 50);
+}
+
+#[test]
+fn test_integration_direct_mint_is_unauthorized() {
+    let env = test_env();
+    let (_quest, token, _admin, _quest_id, _token_id) = integration_setup(&env);
+    let attacker = Address::generate(&env);
+
+    let result = token.try_mint(&attacker, &1_000);
+    assert!(result.is_err(), "direct mint must be unauthorized");
+    assert_eq!(token.balance(&attacker), 0);
+}
+
+#[test]
+fn test_integration_non_minter_contract_cannot_mint() {
+    let env = test_env();
+    let (_quest, token, _admin, _quest_id, token_id) = integration_setup(&env);
+    let attacker = Address::generate(&env);
+
+    let rogue_id = env.register(RogueMinter, ());
+    let rogue = RogueMinterClient::new(&env, &rogue_id);
+
+    let result = rogue.try_mint_via_token(&token_id, &attacker, &1_000);
+    assert!(result.is_err(), "non-minter contract must not be able to mint");
+    assert_eq!(token.balance(&attacker), 0);
+}
+
+#[test]
+fn test_integration_wrong_token_without_minter_rolls_back() {
+    let env = test_env();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let bad_token_id = env.register(TokenContract, (admin.clone(),));
+    let bad_quest_id = env.register(Contract, (admin.clone(), bad_token_id.clone()));
+    let bad_quest = ContractClient::new(&env, &bad_quest_id);
+    let bad_token = TokenContractClient::new(&env, &bad_token_id);
+    let student = Address::generate(&env);
+
+    bad_quest.create_quest(&1u64, &String::from_str(&env, "Workshop"), &50i128);
+    let result = bad_quest.try_complete_quest(&1u64, &student);
+
+    assert!(result.is_err(), "mint from a token without a minter must fail");
+    assert!(!bad_quest.has_completed(&1u64, &student));
+    assert_eq!(bad_token.balance(&student), 0);
+}
+
+#[test]
+fn test_integration_non_contract_token_address_rolls_back() {
+    let env = test_env();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let fake_token = Address::generate(&env);
+    let quest_id = env.register(Contract, (admin, fake_token));
+    let quest = ContractClient::new(&env, &quest_id);
+    let student = Address::generate(&env);
+
+    quest.create_quest(&1u64, &String::from_str(&env, "Workshop"), &50i128);
+    let result = quest.try_complete_quest(&1u64, &student);
+
+    assert!(result.is_err(), "invoking a non-contract token address must fail");
+    assert!(!quest.has_completed(&1u64, &student));
+}
+
+#[test]
+fn test_integration_clear_minter_blocks_completion_and_rolls_back() {
+    let env = test_env();
+    let (quest, token, _admin, quest_id, _token_id) = integration_setup(&env);
+    let student = Address::generate(&env);
+
+    env.mock_all_auths();
+    quest.create_quest(&1u64, &String::from_str(&env, "Workshop"), &50i128);
+    token.clear_minter();
+
+    let result = quest.try_complete_quest(&1u64, &student);
+    assert!(result.is_err(), "completion must fail once minter is revoked");
+    assert!(!quest.has_completed(&1u64, &student));
+    assert_eq!(token.balance(&student), 0);
+
+    token.set_minter(&quest_id);
+    quest.complete_quest(&1u64, &student);
+    assert_eq!(token.balance(&student), 50);
+}
+
+#[test]
+fn test_integration_redeem_burns_exact_cost() {
+    let env = test_env();
+    let (quest, token, _admin, _quest_id, _token_id) = integration_setup(&env);
+    let student = Address::generate(&env);
+
+    env.mock_all_auths_allowing_non_root_auth();
+    quest.create_quest(&1u64, &String::from_str(&env, "Workshop"), &100i128);
+    quest.complete_quest(&1u64, &student);
+    quest.create_reward(&1u64, &String::from_str(&env, "Coffee"), &30i128);
+
+    quest.redeem_reward(&1u64, &student);
+    assert_eq!(token.balance(&student), 70);
+}
+
+#[test]
+fn test_integration_redeem_with_explicit_auth_tree() {
+    let env = test_env();
+    let (quest, token, _admin, quest_id, token_id) = integration_setup(&env);
+    let student = Address::generate(&env);
+
+    env.mock_all_auths();
+    quest.create_quest(&1u64, &String::from_str(&env, "Workshop"), &100i128);
+    quest.complete_quest(&1u64, &student);
+    quest.create_reward(&1u64, &String::from_str(&env, "Coffee"), &30i128);
+    env.mock_auths(&[]);
+
+    // The student authorizes redeem_reward, whose nested token burn the
+    // student must also authorize. This models the real call tree.
+    let sub_invokes = [MockAuthInvoke {
+        contract: &token_id,
+        fn_name: "burn",
+        args: (student.clone(), 30i128).into_val(&env),
+        sub_invokes: &[],
+    }];
+    let root = MockAuthInvoke {
+        contract: &quest_id,
+        fn_name: "redeem_reward",
+        args: (1u64, student.clone()).into_val(&env),
+        sub_invokes: &sub_invokes,
+    };
+
+    env.mock_auths(&[MockAuth {
+        address: &student,
+        invoke: &root,
+    }]);
+    quest.redeem_reward(&1u64, &student);
+
+    assert_eq!(token.balance(&student), 70);
+}
+
+#[test]
+fn test_integration_redeem_insufficient_balance_rolls_back() {
+    let env = test_env();
+    let (quest, token, _admin, _quest_id, _token_id) = integration_setup(&env);
+    let student = Address::generate(&env);
+
+    env.mock_all_auths_allowing_non_root_auth();
+    quest.create_reward(&1u64, &String::from_str(&env, "Coffee"), &30i128);
+
+    let result = quest.try_redeem_reward(&1u64, &student);
+    assert!(result.is_err(), "redemption without balance must fail");
+    assert_eq!(token.balance(&student), 0);
+}
+
+#[test]
+fn test_integration_repeated_redemption_until_insufficient() {
+    let env = test_env();
+    let (quest, token, _admin, _quest_id, _token_id) = integration_setup(&env);
+    let student = Address::generate(&env);
+
+    env.mock_all_auths_allowing_non_root_auth();
+    quest.create_quest(&1u64, &String::from_str(&env, "Workshop"), &100i128);
+    quest.complete_quest(&1u64, &student);
+    quest.create_reward(&1u64, &String::from_str(&env, "Coffee"), &30i128);
+
+    quest.redeem_reward(&1u64, &student);
+    quest.redeem_reward(&1u64, &student);
+    quest.redeem_reward(&1u64, &student);
+    assert_eq!(token.balance(&student), 10);
+
+    let result = quest.try_redeem_reward(&1u64, &student);
+    assert!(result.is_err(), "redemption beyond balance must fail");
+    assert_eq!(token.balance(&student), 10);
 }

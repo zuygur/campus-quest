@@ -5,6 +5,7 @@ use soroban_sdk::{contract, contractimpl, contracttype, Address, Env};
 #[contracttype]
 pub enum DataKey {
     Admin,
+    Minter,
     Balance(Address),
 }
 
@@ -13,10 +14,10 @@ pub struct Contract;
 
 #[contractimpl]
 impl Contract {
-    pub fn initialize(env: Env, admin: Address) {
-        if env.storage().instance().has(&DataKey::Admin) {
-            panic!("already initialized");
-        }
+    /// Runs atomically at deployment. Requiring the admin's authorization
+    /// prevents a deployer from installing an admin that did not consent.
+    pub fn __constructor(env: Env, admin: Address) {
+        admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
     }
 
@@ -31,7 +32,40 @@ impl Contract {
         env.storage().instance().set(&DataKey::Admin, &new_admin);
     }
 
+    /// Admin-only. Grants or replaces the single address allowed to mint.
+    pub fn set_minter(env: Env, new_minter: Address) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("not initialized");
+        admin.require_auth();
+
+        env.storage()
+            .instance()
+            .set(&DataKey::Minter, &new_minter);
+    }
+
+    /// Admin-only. Revokes minting rights. `mint` fails closed afterwards.
+    pub fn clear_minter(env: Env) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("not initialized");
+        admin.require_auth();
+
+        env.storage().instance().remove(&DataKey::Minter);
+    }
+
     pub fn mint(env: Env, to: Address, amount: i128) {
+        let minter: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Minter)
+            .expect("minter not set");
+        minter.require_auth();
+
         if amount <= 0 {
             panic!("amount must be positive");
         }

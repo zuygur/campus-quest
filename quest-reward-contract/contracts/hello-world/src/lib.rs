@@ -34,10 +34,10 @@ pub struct Contract;
 
 #[contractimpl]
 impl Contract {
-    pub fn initialize(env: Env, admin: Address, token_contract: Address) {
-        if env.storage().instance().has(&DataKey::Admin) {
-            panic!("already initialized");
-        }
+    /// Runs atomically at deployment. Requiring the admin's authorization
+    /// prevents a deployer from installing an admin that did not consent.
+    pub fn __constructor(env: Env, admin: Address, token_contract: Address) {
+        admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage()
             .instance()
