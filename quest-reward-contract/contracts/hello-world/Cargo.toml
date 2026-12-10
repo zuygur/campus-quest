@@ -13,3 +13,6 @@ soroban-sdk = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+# The real token contract, used for cross-contract integration tests.
+# Same package name as this crate, disambiguated by version (0.1.0 vs 0.0.0).
+campus-token = { package = "hello-world", path = "../../../campus-token-contract/contracts/hello-world", features = ["testutils"] }

@@ -1,12 +1,16 @@
 [package]
 name = "hello-world"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2021"
 publish = false
 
 [lib]
 crate-type = ["lib", "cdylib"]
 doctest = false
+
+[features]
+# Enables registering this contract natively from another crate's tests.
+testutils = ["soroban-sdk/testutils"]
 
 [dependencies]
 soroban-sdk = { workspace = true }
