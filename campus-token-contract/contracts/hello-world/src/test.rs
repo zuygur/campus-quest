@@ -1,8 +1,11 @@
 #![cfg(test)]
 
 use super::*;
-use soroban_sdk::testutils::{Address as _, EnvTestConfig, MockAuth, MockAuthInvoke};
-use soroban_sdk::IntoVal;
+use soroban_sdk::testutils::{
+    storage::{Instance as _, Persistent as _},
+    Address as _, EnvTestConfig, Events as _, Ledger as _, MockAuth, MockAuthInvoke,
+};
+use soroban_sdk::{symbol_short, vec, IntoVal, Map, Symbol, Val};
 
 /// Test env that does not write `test_snapshots/*.json` files on drop.
 fn test_env() -> Env {
@@ -538,4 +541,377 @@ fn test_set_admin_rotates_authority() {
         },
     }]);
     client.set_admin(&third_admin);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4: Storage & TTL Management
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_instance_ttl_extended_and_respects_threshold() {
+    let env = test_env();
+    let (client, _admin, contract_id, _minter) = setup(&env);
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(env.storage().instance().get_ttl(), INSTANCE_TTL_EXTEND_TO);
+    });
+
+    // Advance while still above INSTANCE_TTL_THRESHOLD (518_400 - 10_000 > 120_960):
+    // set_minter must NOT unnecessarily extend instance TTL.
+    env.ledger().set_sequence_number(10_000);
+    let minter_2 = Address::generate(&env);
+    env.mock_all_auths();
+    client.set_minter(&minter_2);
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            env.storage().instance().get_ttl(),
+            INSTANCE_TTL_EXTEND_TO - 10_000
+        );
+    });
+
+    // Advance until remaining TTL == INSTANCE_TTL_THRESHOLD: write must extend back to 30 days.
+    env.ledger()
+        .set_sequence_number(INSTANCE_TTL_EXTEND_TO - INSTANCE_TTL_THRESHOLD);
+    client.clear_minter();
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(env.storage().instance().get_ttl(), INSTANCE_TTL_EXTEND_TO);
+    });
+}
+
+#[test]
+fn test_balance_ttl_extended_on_mint_transfer_and_burn() {
+    let env = test_env();
+    let (client, _admin, contract_id, minter) = setup(&env);
+    let user = Address::generate(&env);
+    let recipient = Address::generate(&env);
+
+    mint_as_minter(&env, &client, &contract_id, &minter, &user, 100);
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            env.storage().persistent().get_ttl(&DataKey::Balance(user.clone())),
+            PERSISTENT_TTL_EXTEND_TO
+        );
+    });
+
+    // Advance by 100_000 ledgers (remaining 1_455_200 > PERSISTENT_TTL_THRESHOLD 518_400):
+    // transfer should not bump user's TTL unnecessarily, while new recipient gets 90 days.
+    env.ledger().set_sequence_number(100_000);
+    env.mock_all_auths();
+    client.transfer(&user, &recipient, &40);
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            env.storage().persistent().get_ttl(&DataKey::Balance(user.clone())),
+            PERSISTENT_TTL_EXTEND_TO - 100_000
+        );
+        assert_eq!(
+            env.storage()
+                .persistent()
+                .get_ttl(&DataKey::Balance(recipient.clone())),
+            PERSISTENT_TTL_EXTEND_TO
+        );
+    });
+
+    // Advance so user's balance TTL drops below PERSISTENT_TTL_THRESHOLD and instance drops below 7d.
+    let target_seq = PERSISTENT_TTL_EXTEND_TO - PERSISTENT_TTL_THRESHOLD + 1;
+    env.ledger().set_sequence_number(target_seq);
+
+    client.burn(&user, &10);
+    // recipient was created at ledger 100_000, so remaining TTL (618_399) is still > threshold.
+    client.transfer(&recipient, &recipient, &5);
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            env.storage().persistent().get_ttl(&DataKey::Balance(user.clone())),
+            PERSISTENT_TTL_EXTEND_TO
+        );
+        assert_eq!(
+            env.storage()
+                .persistent()
+                .get_ttl(&DataKey::Balance(recipient.clone())),
+            100_000 + PERSISTENT_TTL_EXTEND_TO - target_seq
+        );
+        assert_eq!(env.storage().instance().get_ttl(), INSTANCE_TTL_EXTEND_TO);
+    });
+
+    // Advance until recipient's balance TTL also drops below PERSISTENT_TTL_THRESHOLD.
+    env.ledger()
+        .set_sequence_number(100_000 + PERSISTENT_TTL_EXTEND_TO - PERSISTENT_TTL_THRESHOLD + 1);
+    client.transfer(&recipient, &recipient, &5);
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            env.storage()
+                .persistent()
+                .get_ttl(&DataKey::Balance(recipient.clone())),
+            PERSISTENT_TTL_EXTEND_TO
+        );
+    });
+    assert_eq!(client.balance(&user), 50);
+    assert_eq!(client.balance(&recipient), 40);
+}
+
+#[test]
+fn test_read_balance_does_not_extend_ttl() {
+    let env = test_env();
+    let (client, _admin, contract_id, minter) = setup(&env);
+    let user = Address::generate(&env);
+
+    mint_as_minter(&env, &client, &contract_id, &minter, &user, 25);
+
+    let target_seq = PERSISTENT_TTL_EXTEND_TO - PERSISTENT_TTL_THRESHOLD + 50;
+    env.ledger().set_sequence_number(target_seq);
+
+    assert_eq!(client.balance(&user), 25);
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            env.storage().persistent().get_ttl(&DataKey::Balance(user.clone())),
+            PERSISTENT_TTL_THRESHOLD - 50
+        );
+    });
+}
+
+#[test]
+fn test_ttl_clamped_to_env_max_entry_ttl() {
+    let env = test_env();
+    env.ledger().set_max_entry_ttl(50_000);
+    let (client, _admin, contract_id, minter) = setup(&env);
+    let user = Address::generate(&env);
+
+    mint_as_minter(&env, &client, &contract_id, &minter, &user, 10);
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(env.storage().instance().get_ttl(), 50_000);
+        assert_eq!(
+            env.storage().persistent().get_ttl(&DataKey::Balance(user.clone())),
+            50_000
+        );
+    });
+}
+
+#[test]
+#[should_panic]
+fn test_missing_balance_get_ttl_panics() {
+    let env = test_env();
+    let (_client, _admin, contract_id, _minter) = setup(&env);
+    let user = Address::generate(&env);
+
+    env.as_contract(&contract_id, || {
+        let _ = env
+            .storage()
+            .persistent()
+            .get_ttl(&DataKey::Balance(user.clone()));
+    });
+}
+
+#[test]
+fn test_expired_balance_auto_restores_and_extends_on_write_in_sdk26() {
+    let env = test_env();
+    let (client, _admin, contract_id, minter) = setup(&env);
+    let user = Address::generate(&env);
+
+    mint_as_minter(&env, &client, &contract_id, &minter, &user, 75);
+
+    // Advance past both instance and persistent live_until.
+    env.ledger()
+        .set_sequence_number(PERSISTENT_TTL_EXTEND_TO + 1);
+
+    // In SDK 26 (Protocol 23+), read auto-restores archived persistent/instance entries
+    // to min_persistent_entry_ttl - 1 and records rent bumps.
+    assert_eq!(client.balance(&user), 75);
+    let resources = env.cost_estimate().resources();
+    assert!(resources.persistent_entry_rent_bumps >= 2);
+    assert_eq!(resources.write_entries, 2);
+
+    let min_persistent_ttl = env.ledger().get().min_persistent_entry_ttl;
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            env.storage().persistent().get_ttl(&DataKey::Balance(user.clone())),
+            min_persistent_ttl - 1
+        );
+    });
+
+    // Subsequent write extends TTL back to full PERSISTENT_TTL_EXTEND_TO.
+    env.mock_all_auths();
+    client.burn(&user, &25);
+    assert_eq!(client.balance(&user), 50);
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            env.storage().persistent().get_ttl(&DataKey::Balance(user.clone())),
+            PERSISTENT_TTL_EXTEND_TO
+        );
+        assert_eq!(env.storage().instance().get_ttl(), INSTANCE_TTL_EXTEND_TO);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Versioned Contract Events
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_token_admin_and_minter_events_emitted_with_expected_topics_and_data() {
+    let env = test_env();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let new_admin = Address::generate(&env);
+    let minter = Address::generate(&env);
+    let contract_id = env.register(Contract, (admin.clone(),));
+    let client = ContractClient::new(&env, &contract_id);
+
+    // Constructor event
+    assert_eq!(
+        env.events().all(),
+        vec![
+            &env,
+            (
+                contract_id.clone(),
+                (symbol_short!("cqt_v1"), symbol_short!("admin_set"), &admin).into_val(&env),
+                Map::<Symbol, Val>::new(&env).into_val(&env),
+            ),
+        ]
+    );
+
+    client.set_minter(&minter);
+    assert_eq!(
+        env.events().all(),
+        vec![
+            &env,
+            (
+                contract_id.clone(),
+                (symbol_short!("cqt_v1"), symbol_short!("mintr_set"), &minter).into_val(&env),
+                Map::<Symbol, Val>::new(&env).into_val(&env),
+            ),
+        ]
+    );
+
+    client.clear_minter();
+    assert_eq!(
+        env.events().all(),
+        vec![
+            &env,
+            (
+                contract_id.clone(),
+                (symbol_short!("cqt_v1"), symbol_short!("mintr_clr"),).into_val(&env),
+                Map::<Symbol, Val>::from_array(&env, [(symbol_short!("version"), 1u32.into())])
+                    .into_val(&env),
+            ),
+        ]
+    );
+
+    client.set_admin(&new_admin);
+    assert_eq!(
+        env.events().all(),
+        vec![
+            &env,
+            (
+                contract_id.clone(),
+                (
+                    symbol_short!("cqt_v1"),
+                    symbol_short!("admin_set"),
+                    &new_admin
+                )
+                    .into_val(&env),
+                Map::<Symbol, Val>::new(&env).into_val(&env),
+            ),
+        ]
+    );
+}
+
+#[test]
+fn test_token_mint_transfer_and_burn_events_emitted_after_success() {
+    let env = test_env();
+    let (client, _admin, contract_id, minter) = setup(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+
+    mint_as_minter(&env, &client, &contract_id, &minter, &alice, 120);
+    assert_eq!(
+        env.events().all(),
+        vec![
+            &env,
+            (
+                contract_id.clone(),
+                (symbol_short!("cqt_v1"), symbol_short!("mint"), &alice).into_val(&env),
+                Map::<Symbol, Val>::from_array(&env, [(symbol_short!("amount"), 120i128.into_val(&env))])
+                    .into_val(&env),
+            ),
+        ]
+    );
+
+    env.mock_all_auths();
+    client.transfer(&alice, &bob, &45);
+    assert_eq!(
+        env.events().all(),
+        vec![
+            &env,
+            (
+                contract_id.clone(),
+                (
+                    symbol_short!("cqt_v1"),
+                    symbol_short!("transfer"),
+                    &alice,
+                    &bob
+                )
+                    .into_val(&env),
+                Map::<Symbol, Val>::from_array(&env, [(symbol_short!("amount"), 45i128.into_val(&env))])
+                    .into_val(&env),
+            ),
+        ]
+    );
+
+    // Self-transfer is a no-op and emits no artificial transfer event.
+    client.transfer(&alice, &alice, &10);
+    assert_eq!(env.events().all().events().len(), 0);
+
+    client.burn(&bob, &15);
+    assert_eq!(
+        env.events().all(),
+        vec![
+            &env,
+            (
+                contract_id.clone(),
+                (symbol_short!("cqt_v1"), symbol_short!("burn"), &bob).into_val(&env),
+                Map::<Symbol, Val>::from_array(&env, [(symbol_short!("amount"), 15i128.into_val(&env))])
+                    .into_val(&env),
+            ),
+        ]
+    );
+}
+
+#[test]
+fn test_token_failed_operations_emit_no_events() {
+    let env = test_env();
+    let (client, _admin, contract_id, minter) = setup(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+
+    // Clear prior setup events via balance read / fresh calls check: check each failure produces 0 events.
+    mint_as_minter(&env, &client, &contract_id, &minter, &alice, 50);
+
+    // Unauthorized mint fails -> 0 events.
+    env.mock_auths(&[]);
+    assert!(client.try_mint(&alice, &10).is_err());
+    assert_eq!(env.events().all().events().len(), 0);
+
+    // Non-positive mint fails -> 0 events.
+    mock_mint_auth(&env, &contract_id, &minter, &alice, 0);
+    assert!(client.try_mint(&alice, &0).is_err());
+    assert_eq!(env.events().all().events().len(), 0);
+
+    // Insufficient burn fails -> 0 events.
+    env.mock_all_auths();
+    assert!(client.try_burn(&alice, &999).is_err());
+    assert_eq!(env.events().all().events().len(), 0);
+
+    // Insufficient transfer fails -> 0 events.
+    assert!(client.try_transfer(&alice, &bob, &999).is_err());
+    assert_eq!(env.events().all().events().len(), 0);
+
+    // Unauthorized set_admin fails -> 0 events.
+    env.mock_auths(&[]);
+    assert!(client.try_set_admin(&bob).is_err());
+    assert_eq!(env.events().all().events().len(), 0);
 }
